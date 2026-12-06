@@ -76,6 +76,11 @@ public:
         return true;
     }
 
+    bool Bool(const std::string& name, bool value) {
+        String(name);
+        return Writer<StringBuffer>::Bool(value);
+    }
+
     bool Int(const std::string& name, int value) {
         String(name);
         Writer<StringBuffer>::Int(value);

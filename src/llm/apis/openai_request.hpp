@@ -92,6 +92,10 @@ struct OpenAIRequest {
 
     bool skipSpecialTokens{true};
 
+    // Image processor options ("mm_processor_kwargs" object). fine_route picks the vision route of a model with
+    // two (Granite Docling: false = 64 image tokens per tile, true = 256); unset leaves it to the model's router.
+    std::optional<bool> fineRoute{std::nullopt};
+
     // Audio output (Omni pipeline)
     enum class AudioFormat { WAV,
         PCM16 };

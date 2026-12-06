@@ -100,6 +100,7 @@ The calculator supports the following `node_options` for tuning the pipeline con
 -    `required string models_path` - location of the model directory (can be relative);
 -    `optional uint64 max_num_batched_tokens` - max number of tokens processed in a single iteration [default = 256];
 -    `optional uint64 cache_size` - memory size in GB for storing KV cache. If not set or set to 0, cache is allocated dynamically [default = 0];
+-    `optional uint64 num_kv_blocks` - KV cache size in blocks of 32 tokens, allocated once. Takes precedence over `cache_size` when set [default = 0];
 -    `optional uint64 max_num_seqs` - max number of sequences actively processed by the engine [default = 256];
 -    `optional bool dynamic_split_fuse` - use Dynamic Split Fuse token scheduling [default = true];
 -    `optional string device` - device to load models to. Supported values: "CPU", "GPU" [default = "CPU"]
@@ -112,6 +113,8 @@ The calculator supports the following `node_options` for tuning the pipeline con
 -    `optional string tool_parser` - name of the parser to use for tool calls extraction from model output before creating a response;
 -    `optional ChatTemplateEngine chat_template_engine` - template renderer: `JINJA` or `MINJA`. Defaults to Jinja when Python is available, otherwise Minja. An explicitly selected engine must have a usable chat template; Jinja also requires Python;
 -    `optional bool enable_tool_guided_generation` - enable enforcing tool schema during generation. Requires setting response parser. [default = false];
+-    `optional string content_parts_separator` - text placed between the text parts of one chat message when they are joined [default = "\n"];
+-    `optional bool image_tags_first` - place the image tags of a chat message before its text parts, whatever their order in the request [default = false];
 -    `optional SparseAttentionConfig sparse_attention_config` - Sparse attention configuration. Disabled if not specified.
 -    `optional VisionInputOptions input_vision` - visual input settings:
       - `optional float video_fps` - requested sampling rate for an encoded video source supplied as a `video_url` string. Must be finite and greater than zero when set. When unset, frames are retained up to `video_max_frames`. Sampling uses MP4 timestamps.
@@ -379,6 +382,7 @@ As mentioned above, in LLM pipelines, `plugin_config` map holds not only OpenVIN
 
 - `prompt_lookup` - if set to `true`, pipeline will use [prompt lookup decoding](https://github.com/apoorvumang/prompt-lookup-decoding) technique for sampling new tokens. Example: `plugin_config: '{"prompt_lookup": true}'`. With prompt lookup enabled it is recommended to disable `dynamic_split_fuse` and set `max_num_batched_tokens` to be higher than model context length.
 - `MAX_PROMPT_LEN` (**important for NPU users**) - NPU plugin sets a limitation on prompt (1024 tokens by default), this options allows modifying this value. Example: `plugin_config: '{"DEVICE_PROPERTIES": { "NPU": {"MAX_PROMPT_LEN": 2048}}}'`
+- `MODEL_PROPERTIES` - properties for one model of a VLM pipeline, keyed by its role (for example `vision_embeddings`), nested like `DEVICE_PROPERTIES`. Example for Granite Docling V2: `plugin_config: '{"MODEL_PROPERTIES": {"vision_embeddings": {"GRANITE_DOCLING_TILE_BATCH": 8}}}'`
 
 
 ## Canceling the generation

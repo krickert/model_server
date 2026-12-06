@@ -29,12 +29,15 @@ namespace ovms {
 class ImageDecodingProcessor : public BaseInputProcessor {
 public:
     ImageDecodingProcessor(std::optional<std::string> allowedLocalMediaPath,
-        std::optional<std::vector<std::string>> allowedMediaDomains);
+        std::optional<std::vector<std::string>> allowedMediaDomains,
+        bool imageTagsFirst = false);
     absl::Status process(InputRequest& req) override;
 
 private:
     std::optional<std::string> allowedLocalMediaPath;
     std::optional<std::vector<std::string>> allowedMediaDomains;
+    // Image tags go to the front of their message, whatever the order of the request's content parts.
+    bool imageTagsFirst;
 };
 
 }  // namespace ovms

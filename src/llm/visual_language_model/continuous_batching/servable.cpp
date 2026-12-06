@@ -17,6 +17,7 @@
 #include "servable.hpp"
 
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -85,7 +86,34 @@ std::shared_ptr<GenAiServableProperties> VisualLanguageModelServable::getPropert
     return properties;
 }
 
+// Hands the vision route the pipeline applied to the response writer. Every image of the request has to agree on
+// it; with mixed routes there is no single value to report and none is written.
+static void reportAppliedFineRoute(const std::shared_ptr<VisualLanguageModelServableExecutionContext>& executionContext) {
+    if (executionContext->apiHandler->hasAppliedFineRoute()) {
+        return;  // a streamed answer comes here once per chunk
+    }
+    // readable while the answer is still being generated, unlike the performance metrics
+    const auto perImage = executionContext->generationHandle->get_image_processor_kwargs();
+    std::optional<bool> route;
+    for (const ov::AnyMap& applied : perImage) {
+        const auto it = applied.find("fine_route");
+        if (it == applied.end()) {
+            continue;
+        }
+        const bool fine = it->second.as<bool>();
+        if (route.has_value() && route.value() != fine) {
+            SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Images of one request took different vision routes; none is reported");
+            return;
+        }
+        route = fine;
+    }
+    if (route.has_value()) {
+        executionContext->apiHandler->setAppliedFineRoute(route.value());
+    }
+}
+
 absl::Status VisualLanguageModelServable::prepareCompleteResponse(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
+    reportAppliedFineRoute(std::static_pointer_cast<VisualLanguageModelServableExecutionContext>(executionContext));
     auto status = GenAiServable::prepareCompleteResponse(executionContext);
     if (status.ok() && canRecordCompletedRequestMetrics(*executionContext)) {
         recordCompletedRequestMetrics(*executionContext);
@@ -99,6 +127,8 @@ absl::Status VisualLanguageModelServable::prepareCompleteResponse(std::shared_pt
 }
 
 absl::Status VisualLanguageModelServable::preparePartialResponse(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
+    // The route is known once the request is in the pipeline; the response writer puts it in the final chunk
+    reportAppliedFineRoute(std::static_pointer_cast<VisualLanguageModelServableExecutionContext>(executionContext));
     auto status = GenAiServable::preparePartialResponse(executionContext);
     if (!status.ok()) {
         stopGenerationOnResponseError(std::static_pointer_cast<VisualLanguageModelServableExecutionContext>(executionContext));

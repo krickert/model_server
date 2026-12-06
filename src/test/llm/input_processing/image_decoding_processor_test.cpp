@@ -615,3 +615,74 @@ TEST(ImageDecodingProcessorTest, SymlinkEscapeInsideAllowedPathRejected) {
     EXPECT_EQ(status.message(), "Given filepath is not subpath of allowed_local_media_path");
 #endif
 }
+
+// --- image tag placement (node option image_tags_first) ---
+
+static InputRequest makeTextThenImageThenTextRequest() {
+    const std::string contentJson =
+        R"([{"type":"text","text":"Before."},{"type":"image_url","image_url":{"url":")" + kOnePixelPngUrl +
+        R"("}},{"type":"text","text":"After."}])";
+    ov::genai::ChatHistory history;
+    ov::AnyMap msg;
+    msg["role"] = std::string("user");
+    msg["content"] = ov::genai::JsonContainer::from_json_string(contentJson);
+    history.push_back(msg);
+    return makeChatRequest(history);
+}
+
+TEST(ImageDecodingProcessorTest, ImageTagKeepsRequestOrderByDefault) {
+    InputRequest req = makeTextThenImageThenTextRequest();
+    ImageDecodingProcessor processor(std::nullopt, std::nullopt);
+    ASSERT_TRUE(processor.process(req).ok());
+
+    ASSERT_EQ(req.inputImages.size(), 1u);
+    const auto& content = std::get<ov::genai::ChatHistory>(req.input)[0]["content"];
+    ASSERT_EQ(content.size(), 3u);
+    EXPECT_EQ(content[0]["text"].as_string().value_or(""), "Before.");
+    EXPECT_EQ(content[1]["text"].as_string().value_or(""), "<ov_genai_image_0>");
+    EXPECT_EQ(content[2]["text"].as_string().value_or(""), "After.");
+}
+
+TEST(ImageDecodingProcessorTest, ImageTagsFirstMovesTagBeforeText) {
+    InputRequest req = makeTextThenImageThenTextRequest();
+    ImageDecodingProcessor processor(std::nullopt, std::nullopt, /*imageTagsFirst=*/true);
+    ASSERT_TRUE(processor.process(req).ok());
+
+    ASSERT_EQ(req.inputImages.size(), 1u);
+    const auto& content = std::get<ov::genai::ChatHistory>(req.input)[0]["content"];
+    ASSERT_EQ(content.size(), 3u);
+    EXPECT_EQ(content[0]["type"].as_string().value_or(""), "text");
+    EXPECT_EQ(content[0]["text"].as_string().value_or(""), "<ov_genai_image_0>");
+    EXPECT_EQ(content[1]["text"].as_string().value_or(""), "Before.");
+    EXPECT_EQ(content[2]["text"].as_string().value_or(""), "After.");
+}
+
+TEST(ImageDecodingProcessorTest, ImageTagsFirstKeepsTagOrderAndLeavesTextOnlyMessagesAlone) {
+    const std::string contentJson =
+        R"([{"type":"text","text":"A"},{"type":"image_url","image_url":{"url":")" + kOnePixelPngUrl +
+        R"("}},{"type":"text","text":"B"},{"type":"image_url","image_url":{"url":")" + kOnePixelPngUrl + R"("}}])";
+    ov::genai::ChatHistory history;
+    ov::AnyMap textOnly;
+    textOnly["role"] = std::string("system");
+    textOnly["content"] = ov::genai::JsonContainer::from_json_string(R"([{"type":"text","text":"S1"},{"type":"text","text":"S2"}])");
+    history.push_back(textOnly);
+    ov::AnyMap msg;
+    msg["role"] = std::string("user");
+    msg["content"] = ov::genai::JsonContainer::from_json_string(contentJson);
+    history.push_back(msg);
+
+    InputRequest req = makeChatRequest(history);
+    ImageDecodingProcessor processor(std::nullopt, std::nullopt, /*imageTagsFirst=*/true);
+    ASSERT_TRUE(processor.process(req).ok());
+
+    ASSERT_EQ(req.inputImages.size(), 2u);
+    const auto& result = std::get<ov::genai::ChatHistory>(req.input);
+    EXPECT_EQ(result[0]["content"][0]["text"].as_string().value_or(""), "S1");
+    EXPECT_EQ(result[0]["content"][1]["text"].as_string().value_or(""), "S2");
+    const auto& content = result[1]["content"];
+    ASSERT_EQ(content.size(), 4u);
+    EXPECT_EQ(content[0]["text"].as_string().value_or(""), "<ov_genai_image_0>");
+    EXPECT_EQ(content[1]["text"].as_string().value_or(""), "<ov_genai_image_1>");
+    EXPECT_EQ(content[2]["text"].as_string().value_or(""), "A");
+    EXPECT_EQ(content[3]["text"].as_string().value_or(""), "B");
+}

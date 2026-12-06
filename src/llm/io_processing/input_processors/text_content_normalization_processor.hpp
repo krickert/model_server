@@ -15,6 +15,9 @@
 //*****************************************************************************
 #pragma once
 
+#include <string>
+#include <utility>
+
 #include "../base_input_processor.hpp"
 
 namespace ovms {
@@ -25,7 +28,11 @@ namespace ovms {
 // non-text modalities) are left untouched.
 // Must run before ChatTemplateProcessor and after Image/Audio decoding processors.
 class TextContentNormalizationProcessor : public BaseInputProcessor {
+    std::string separator;
+
 public:
+    explicit TextContentNormalizationProcessor(std::string separator = "\n") :
+        separator(std::move(separator)) {}
     absl::Status process(InputRequest& req) override;
 };
 

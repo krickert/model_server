@@ -740,6 +740,25 @@ TEST(ModelConfig, plugin_config_device_properties_int) {
     EXPECT_EQ(properties["INT"], (int64_t)2048);
 }
 
+TEST(ModelConfig, plugin_config_model_properties_int) {
+    ovms::ModelConfig config;
+    std::string pluginConfig_str = "{\"CACHE_DIR\": \"/cache\", \"MODEL_PROPERTIES\": { \"vision_embeddings\": {\"GRANITE_DOCLING_TILE_BATCH\": 4}}}";
+    auto status = config.parsePluginConfig(pluginConfig_str, config.getPluginConfig());
+    auto actualPluginConfig = config.getPluginConfig();
+    EXPECT_EQ(status, ovms::StatusCode::OK);
+    auto roles = actualPluginConfig["MODEL_PROPERTIES"].as<ov::AnyMap>();
+    auto properties = roles["vision_embeddings"].as<ov::AnyMap>();
+    EXPECT_EQ(properties["GRANITE_DOCLING_TILE_BATCH"], (int64_t)4);
+    EXPECT_EQ(actualPluginConfig.count("DEVICE_PROPERTIES"), 0u);
+}
+
+TEST(ModelConfig, plugin_config_model_properties_not_an_object_per_role) {
+    ovms::ModelConfig config;
+    std::string pluginConfig_str = "{\"MODEL_PROPERTIES\": { \"vision_embeddings\": 4}}";
+    auto status = config.parsePluginConfig(pluginConfig_str, config.getPluginConfig());
+    EXPECT_EQ(status, ovms::StatusCode::PLUGIN_CONFIG_WRONG_FORMAT);
+}
+
 TEST(ModelConfig, plugin_config_device_properties_string) {
     ovms::ModelConfig config;
     std::string pluginConfig_str = "{\"DEVICE_PROPERTIES\": { \"DEVICE\": {\"STRING\": \"STRING\"}}}";

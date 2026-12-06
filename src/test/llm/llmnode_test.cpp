@@ -5067,6 +5067,77 @@ void LLMNodeOptionsCheckHalfDefault(std::string& modelsPath) {
 TEST_F(LLMOptionsHttpTest, LLMNodeOptionsCheckHalfDefault) {
     LLMNodeOptionsCheckHalfDefault(modelsPath);
 }
+// KV cache in blocks and the prompt layout options
+static std::string llmNodePbtxtWithOptions(const std::string& modelsPath, const std::string& extraOptions) {
+    return R"(
+        input_stream: "HTTP_REQUEST_PAYLOAD:input"
+        output_stream: "HTTP_RESPONSE_PAYLOAD:output"
+
+        node: {
+        name: "llmNode"
+        calculator: "HttpLLMCalculator"
+        input_stream: "LOOPBACK:loopback"
+        input_stream: "HTTP_REQUEST_PAYLOAD:input"
+        input_side_packet: "LLM_NODE_RESOURCES:llm"
+        output_stream: "LOOPBACK:loopback"
+        output_stream: "HTTP_RESPONSE_PAYLOAD:output"
+        input_stream_info: {
+            tag_index: 'LOOPBACK:0',
+            back_edge: true
+        }
+        node_options: {
+            [type.googleapis.com / mediapipe.LLMCalculatorOptions]: {
+                models_path: ")" +
+           modelsPath + R"("
+                )" +
+           extraOptions + R"(
+            }
+        }
+        input_stream_handler {
+            input_stream_handler: "SyncSetInputStreamHandler",
+            options {
+            [mediapipe.SyncSetInputStreamHandlerOptions.ext] {
+                sync_set {
+                tag_index: "LOOPBACK:0"
+                }
+            }
+            }
+        }
+        }
+    )";
+}
+
+TEST_F(LLMOptionsHttpTest, LLMNodeOptionsKvBlocksAndPromptLayoutDefaults) {
+    std::string testPbtxt = llmNodePbtxtWithOptions(modelsPath, "");
+    adjustConfigForTargetPlatform(testPbtxt);
+    ::mediapipe::CalculatorGraphConfig config;
+    ASSERT_TRUE(::google::protobuf::TextFormat::ParseFromString(testPbtxt, &config));
+    std::shared_ptr<GenAiServable> servable;
+    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), ""), StatusCode::OK);
+    auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
+
+    EXPECT_EQ(properties->schedulerConfig.num_kv_blocks, 0);
+    EXPECT_EQ(properties->inputProcessorContext.config.contentPartsSeparator, "\n");
+    EXPECT_FALSE(properties->inputProcessorContext.config.imageTagsFirst);
+}
+
+TEST_F(LLMOptionsHttpTest, LLMNodeOptionsKvBlocksAndPromptLayoutSet) {
+    std::string testPbtxt = llmNodePbtxtWithOptions(modelsPath, R"(num_kv_blocks: 24
+                content_parts_separator: ""
+                image_tags_first: true)");
+    adjustConfigForTargetPlatform(testPbtxt);
+    ::mediapipe::CalculatorGraphConfig config;
+    ASSERT_TRUE(::google::protobuf::TextFormat::ParseFromString(testPbtxt, &config));
+    std::shared_ptr<GenAiServable> servable;
+    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), ""), StatusCode::OK);
+    auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
+
+    EXPECT_EQ(properties->schedulerConfig.num_kv_blocks, 24);
+    EXPECT_EQ(properties->schedulerConfig.cache_size, 0);
+    EXPECT_EQ(properties->inputProcessorContext.config.contentPartsSeparator, "");
+    EXPECT_TRUE(properties->inputProcessorContext.config.imageTagsFirst);
+}
+
 TEST_F(LLMVLMOptionsHttpTest, LLMVLMNodeOptionsCheckHalfDefault) {
     LLMNodeOptionsCheckHalfDefault(modelsPath);
 }
@@ -7854,4 +7925,27 @@ TEST_F(LLMGraphMetadataTest, ReadersSeeOldOrNewSnapshotDuringReloads) {
     EXPECT_EQ(unexpected, 0u);
     EXPECT_GT(reads, 0u);
     EXPECT_EQ(maxModelLenOf(def.getMetadata()), std::optional<int64_t>(4096));
+}
+
+// Image processor options of the request reach the pipeline's generation config
+
+TEST(BaseGenerationConfigBuilderTest, FineRouteReachesImageProcessorOptions) {
+    for (bool fine : {true, false}) {
+        ov::genai::GenerationConfig baseConfig;
+        BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
+        OpenAIRequest request;
+        request.fineRoute = fine;
+        builder.parseConfigFromRequest(request);
+        const ov::AnyMap& imageOptions = builder.getConfig().mm_processor_kwargs;
+        ASSERT_EQ(imageOptions.count("fine_route"), 1u);
+        EXPECT_EQ(imageOptions.at("fine_route").as<bool>(), fine);
+    }
+}
+
+TEST(BaseGenerationConfigBuilderTest, NoFineRouteLeavesImageProcessorOptionsEmpty) {
+    ov::genai::GenerationConfig baseConfig;
+    BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
+    OpenAIRequest request;
+    builder.parseConfigFromRequest(request);
+    EXPECT_TRUE(builder.getConfig().mm_processor_kwargs.empty());
 }

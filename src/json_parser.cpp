@@ -77,7 +77,8 @@ Status JsonParser::parsePluginConfig(const rapidjson::Value& node, plugin_config
     }
 
     for (auto it = node.MemberBegin(); it != node.MemberEnd(); ++it) {
-        if (it->value.IsObject() && it->name.GetString() == std::string("DEVICE_PROPERTIES")) {
+        // DEVICE_PROPERTIES: {device: {...}} and MODEL_PROPERTIES: {model role: {...}} (GenAI pipelines) nest one level
+        if (it->value.IsObject() && (it->name.GetString() == std::string("DEVICE_PROPERTIES") || it->name.GetString() == std::string("MODEL_PROPERTIES"))) {
             auto devicesProperties = ov::AnyMap{};
             for (auto propertiesIt = it->value.GetObject().MemberBegin(); propertiesIt != it->value.GetObject().MemberEnd(); ++propertiesIt) {
                 auto properties = ov::AnyMap{};

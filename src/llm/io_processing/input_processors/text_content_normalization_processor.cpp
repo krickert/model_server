@@ -45,7 +45,7 @@ absl::Status TextContentNormalizationProcessor::process(InputRequest& req) {
                 break;
             }
             if (!combined.empty()) {
-                combined += "\n";
+                combined += separator;
             }
             combined += part["text"].as_string().value_or("");
         }

@@ -16,9 +16,11 @@
 
 #include "image_decoding_processor.hpp"
 
+#include <algorithm>
 #include <string>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "../../io_processing/image_utils.hpp"
 #include "../../../logging.hpp"
@@ -28,9 +30,11 @@ namespace ovms {
 
 ImageDecodingProcessor::ImageDecodingProcessor(
     std::optional<std::string> allowedLocalMediaPath,
-    std::optional<std::vector<std::string>> allowedMediaDomains) :
+    std::optional<std::vector<std::string>> allowedMediaDomains,
+    bool imageTagsFirst) :
     allowedLocalMediaPath(std::move(allowedLocalMediaPath)),
-    allowedMediaDomains(std::move(allowedMediaDomains)) {}
+    allowedMediaDomains(std::move(allowedMediaDomains)),
+    imageTagsFirst(imageTagsFirst) {}
 
 absl::Status ImageDecodingProcessor::process(InputRequest& req) {
     if (!std::holds_alternative<ov::genai::ChatHistory>(req.input)) {
@@ -71,6 +75,7 @@ absl::Status ImageDecodingProcessor::process(InputRequest& req) {
         // Replace image_url parts with text tag parts in-place.
         // All other parts (text, input_audio, etc.) are preserved as-is.
         // Flattening to string is deferred to TextContentNormalizationProcessor.
+        std::vector<size_t> tagPositions;
         for (size_t j = 0; j < content.size(); j++) {
             const auto part = content[j];
             const auto type = part["type"].as_string().value_or("");
@@ -86,6 +91,22 @@ absl::Status ImageDecodingProcessor::process(InputRequest& req) {
                 std::string tag = "<ov_genai_image_" + std::to_string(imageIndex++) + ">";
                 ov::genai::JsonContainer textEntry({{"type", "text"}, {"text", tag}});
                 content[j] = textEntry;
+                tagPositions.push_back(j);
+            }
+        }
+        if (imageTagsFirst && !tagPositions.empty()) {
+            // The image tags move to the front of the message in their own order; the other parts keep theirs.
+            std::vector<ov::genai::JsonContainer> ordered;
+            for (size_t j : tagPositions) {
+                ordered.push_back(content[j].copy());
+            }
+            for (size_t j = 0; j < content.size(); j++) {
+                if (std::find(tagPositions.begin(), tagPositions.end(), j) == tagPositions.end()) {
+                    ordered.push_back(content[j].copy());
+                }
+            }
+            for (size_t j = 0; j < ordered.size(); j++) {
+                content[j] = ordered[j];
             }
         }
     }

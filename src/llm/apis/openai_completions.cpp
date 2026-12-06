@@ -372,6 +372,12 @@ std::string OpenAIChatCompletionsHandler::serializeUnaryResponse(
     const bool includeCachedPromptTokens = endpoint == Endpoint::CHAT_COMPLETIONS;
     jsonResponse.UsageObject(usage, includeCachedPromptTokens);
 
+    if (appliedFineRoute.has_value()) {
+        jsonResponse.StartObject("mm_processor_kwargs");
+        jsonResponse.Bool("fine_route", appliedFineRoute.value());
+        jsonResponse.EndObject();
+    }
+
     if (isVerboseResponse()) {
         jsonResponse.StartObject("__verbose");
         jsonResponse.String("prompt", getVerbosePrompt());
@@ -484,6 +490,12 @@ std::string OpenAIChatCompletionsHandler::serializeUnaryResponse(
     const bool includeCachedPromptTokens = endpoint == Endpoint::CHAT_COMPLETIONS;
     jsonResponse.UsageObject(usage, includeCachedPromptTokens);
 
+    if (appliedFineRoute.has_value()) {
+        jsonResponse.StartObject("mm_processor_kwargs");
+        jsonResponse.Bool("fine_route", appliedFineRoute.value());
+        jsonResponse.EndObject();
+    }
+
     if (isVerboseResponse()) {
         jsonResponse.StartObject("__verbose");
         jsonResponse.String("prompt", getVerbosePrompt());
@@ -570,6 +582,13 @@ std::string OpenAIChatCompletionsHandler::serializeStreamingChunk(Delta delta, o
     // Can be used in conjunction with the seed request parameter to understand when backend changes have been made that might impact determinism.
 
     // Verbose mode: attach prompt and raw model output to the FINAL chunk only.
+    // The chunk that ends the answer says which vision route the pipeline applied, as the unary answer does
+    if (appliedFineRoute.has_value() && finishReason != ov::genai::GenerationFinishReason::NONE) {
+        Value imageOptions(kObjectType);
+        imageOptions.AddMember("fine_route", appliedFineRoute.value(), allocator);
+        doc.AddMember("mm_processor_kwargs", imageOptions, allocator);
+    }
+
     if (isVerboseResponse() && finishReason != ov::genai::GenerationFinishReason::NONE) {
         std::string rawOutput;
         if (!getVerboseRawTokens().empty()) {

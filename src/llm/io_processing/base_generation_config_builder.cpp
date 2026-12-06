@@ -344,6 +344,9 @@ void BaseGenerationConfigBuilder::parseConfigFromRequest(const OpenAIRequest& re
         config.assistant_confidence_threshold = request.assistantConfidenceThreshold.value();
     if (request.maxNgramSize.has_value())
         config.max_ngram_size = request.maxNgramSize.value();
+    // Image processor options reach the pipeline's image encoder with the request
+    if (request.fineRoute.has_value())
+        config.mm_processor_kwargs["fine_route"] = request.fineRoute.value();
     if (request.branchingFactor.has_value())
         config.branching_factor = request.branchingFactor.value();
     if (request.treeDepth.has_value())

@@ -6639,3 +6639,116 @@ TEST_F(HttpOpenAIHandlerParsingTest, ParsingModalitiesWorksForResponsesEndpoint)
     EXPECT_EQ(apiHandler->getRequest().audioVoice, "f245");
     EXPECT_EQ(apiHandler->getRequest().audioFormat, ovms::OpenAIRequest::AudioFormat::PCM16);
 }
+
+// ---- mm_processor_kwargs: image processor options in the request, the applied vision route in the response ----
+
+TEST_F(HttpOpenAIHandlerParsingTest, MmProcessorKwargsFineRouteParsed) {
+    for (bool fine : {true, false}) {
+        std::string json = std::string(R"({"model":"llama","messages":[{"role":"user","content":"Hi"}],"mm_processor_kwargs":{"fine_route":)") +
+                           (fine ? "true" : "false") + "}}";
+        doc.Parse(json.c_str());
+        ASSERT_FALSE(doc.HasParseError());
+        auto apiHandler = createHandler(ovms::Endpoint::CHAT_COMPLETIONS);
+        ASSERT_EQ(apiHandler->parseRequest(100, 0, std::nullopt), absl::OkStatus());
+        ASSERT_TRUE(apiHandler->getRequest().fineRoute.has_value());
+        EXPECT_EQ(apiHandler->getRequest().fineRoute.value(), fine);
+    }
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, MmProcessorKwargsAbsentNullOrEmptyLeavesRouteToTheModel) {
+    for (const std::string field : {"", R"(,"mm_processor_kwargs":null)", R"(,"mm_processor_kwargs":{})"}) {
+        std::string json = R"({"model":"llama","messages":[{"role":"user","content":"Hi"}])" + field + "}";
+        doc.Parse(json.c_str());
+        ASSERT_FALSE(doc.HasParseError());
+        auto apiHandler = createHandler(ovms::Endpoint::CHAT_COMPLETIONS);
+        ASSERT_EQ(apiHandler->parseRequest(100, 0, std::nullopt), absl::OkStatus()) << field;
+        EXPECT_FALSE(apiHandler->getRequest().fineRoute.has_value()) << field;
+    }
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, MmProcessorKwargsNotAnObjectFails) {
+    std::string json = R"({"model":"llama","messages":[{"role":"user","content":"Hi"}],"mm_processor_kwargs":true})";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::CHAT_COMPLETIONS);
+    EXPECT_EQ(apiHandler->parseRequest(100, 0, std::nullopt), absl::InvalidArgumentError("mm_processor_kwargs is not an object"));
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, MmProcessorKwargsFineRouteNotBoolFails) {
+    std::string json = R"({"model":"llama","messages":[{"role":"user","content":"Hi"}],"mm_processor_kwargs":{"fine_route":"yes"}})";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::CHAT_COMPLETIONS);
+    EXPECT_EQ(apiHandler->parseRequest(100, 0, std::nullopt), absl::InvalidArgumentError("mm_processor_kwargs.fine_route is not a bool"));
+}
+
+// An option the server does not pass on to the image processor is an error, never dropped without a word
+TEST_F(HttpOpenAIHandlerParsingTest, MmProcessorKwargsUnknownOptionFails) {
+    std::string json = R"({"model":"llama","messages":[{"role":"user","content":"Hi"}],"mm_processor_kwargs":{"fine_route":true,"do_resize":false}})";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::CHAT_COMPLETIONS);
+    EXPECT_EQ(apiHandler->parseRequest(100, 0, std::nullopt), absl::InvalidArgumentError("mm_processor_kwargs.do_resize is not supported"));
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, serializeUnaryResponseReportsAppliedFineRoute) {
+    std::string json = R"({"model":"llama","messages":[{"role":"user","content":"Hi"}]})";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = std::make_shared<ovms::OpenAIChatCompletionsHandler>(
+        doc, ovms::Endpoint::CHAT_COMPLETIONS, std::chrono::system_clock::now(), *tokenizer);
+    ASSERT_EQ(apiHandler->parseRequest(100, 0, std::nullopt), absl::OkStatus());
+
+    std::vector<ovms::Delta> deltas;
+    deltas.push_back(makeContentDelta("Hello"));
+
+    // Nothing applied by the pipeline: the field is absent in both unary serializers
+    std::string serialized = apiHandler->serializeUnaryResponse(deltas, ov::genai::GenerationFinishReason::STOP);
+    EXPECT_EQ(serialized.find("mm_processor_kwargs"), std::string::npos) << serialized;
+    serialized = apiHandler->serializeUnaryResponse(std::vector<std::vector<ovms::Delta>>{deltas}, {ov::genai::GenerationFinishReason::STOP}, {});
+    EXPECT_EQ(serialized.find("mm_processor_kwargs"), std::string::npos) << serialized;
+
+    for (bool fine : {true, false}) {
+        apiHandler->setAppliedFineRoute(fine);
+        EXPECT_TRUE(apiHandler->hasAppliedFineRoute());
+        for (const std::string& response : {
+                 apiHandler->serializeUnaryResponse(deltas, ov::genai::GenerationFinishReason::STOP),
+                 apiHandler->serializeUnaryResponse(std::vector<std::vector<ovms::Delta>>{deltas}, {ov::genai::GenerationFinishReason::STOP}, {})}) {
+            rapidjson::Document parsed;
+            parsed.Parse(response.c_str());
+            ASSERT_FALSE(parsed.HasParseError()) << response;
+            // top level, beside choices
+            ASSERT_TRUE(parsed.HasMember("choices")) << response;
+            ASSERT_TRUE(parsed.HasMember("mm_processor_kwargs")) << response;
+            ASSERT_TRUE(parsed["mm_processor_kwargs"].IsObject()) << response;
+            ASSERT_TRUE(parsed["mm_processor_kwargs"].HasMember("fine_route")) << response;
+            ASSERT_TRUE(parsed["mm_processor_kwargs"]["fine_route"].IsBool()) << response;
+            EXPECT_EQ(parsed["mm_processor_kwargs"]["fine_route"].GetBool(), fine) << response;
+        }
+    }
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, serializeStreamingChunkReportsAppliedFineRouteInTheFinalChunkOnly) {
+    std::string json = R"({"model":"llama","stream":true,"messages":[{"role":"user","content":"Hi"}]})";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = std::make_shared<ovms::OpenAIChatCompletionsHandler>(
+        doc, ovms::Endpoint::CHAT_COMPLETIONS, std::chrono::system_clock::now(), *tokenizer);
+    ASSERT_EQ(apiHandler->parseRequest(100, 0, std::nullopt), absl::OkStatus());
+
+    // Without an applied route no chunk has the field
+    std::string chunk = apiHandler->serializeStreamingChunk(ovms::FinishDelta{}, ov::genai::GenerationFinishReason::STOP);
+    EXPECT_EQ(chunk.find("mm_processor_kwargs"), std::string::npos) << chunk;
+
+    apiHandler->setAppliedFineRoute(true);
+    chunk = apiHandler->serializeStreamingChunk(makeContentDelta("Hel"), ov::genai::GenerationFinishReason::NONE);
+    EXPECT_EQ(chunk.find("mm_processor_kwargs"), std::string::npos) << chunk;
+
+    chunk = apiHandler->serializeStreamingChunk(ovms::FinishDelta{}, ov::genai::GenerationFinishReason::STOP);
+    rapidjson::Document parsed;
+    parsed.Parse(chunk.c_str());
+    ASSERT_FALSE(parsed.HasParseError()) << chunk;
+    ASSERT_TRUE(parsed.HasMember("mm_processor_kwargs")) << chunk;
+    ASSERT_TRUE(parsed["mm_processor_kwargs"]["fine_route"].IsBool()) << chunk;
+    EXPECT_TRUE(parsed["mm_processor_kwargs"]["fine_route"].GetBool()) << chunk;
+}

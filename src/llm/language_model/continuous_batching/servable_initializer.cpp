@@ -175,6 +175,9 @@ Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiSe
 
     properties->schedulerConfig.max_num_batched_tokens = nodeOptions.max_num_batched_tokens();
     properties->schedulerConfig.cache_size = nodeOptions.cache_size();
+    properties->schedulerConfig.num_kv_blocks = nodeOptions.num_kv_blocks();
+    properties->inputProcessorContext.config.contentPartsSeparator = nodeOptions.content_parts_separator();
+    properties->inputProcessorContext.config.imageTagsFirst = nodeOptions.image_tags_first();
     properties->schedulerConfig.dynamic_split_fuse = nodeOptions.dynamic_split_fuse();
     properties->schedulerConfig.max_num_seqs = nodeOptions.max_num_seqs();
     properties->schedulerConfig.enable_prefix_caching = nodeOptions.enable_prefix_caching();
@@ -325,7 +328,7 @@ Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiSe
         properties->metricReporter = createMetricReporter.value()();
     }
     properties->llmExecutorWrapper = std::make_shared<LLMExecutorWrapper>(
-        properties->pipeline, properties->schedulerConfig.cache_size == 0, properties->metricReporter);
+        properties->pipeline, properties->schedulerConfig.cache_size == 0 && properties->schedulerConfig.num_kv_blocks == 0, properties->metricReporter);
 
     return StatusCode::OK;
 }

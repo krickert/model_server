@@ -52,7 +52,8 @@ InputProcessor::InputProcessor(InputProcessorContext& context,
             const auto& settings = Config::instance().getServerSettings();
             processors.emplace_back(std::make_unique<ImageDecodingProcessor>(
                 settings.allowedLocalMediaPath,
-                settings.allowedMediaDomains));
+                settings.allowedMediaDomains,
+                context.config.imageTagsFirst));
             processors.emplace_back(std::make_unique<VideoFramesProcessor>(
                 settings.allowedLocalMediaPath,
                 settings.allowedMediaDomains,
@@ -64,7 +65,7 @@ InputProcessor::InputProcessor(InputProcessorContext& context,
             processors.emplace_back(std::make_unique<AudioDecodingProcessor>(
                 context.config.audioInputConfig->resamplingRequired));
         }
-        processors.emplace_back(std::make_unique<TextContentNormalizationProcessor>());
+        processors.emplace_back(std::make_unique<TextContentNormalizationProcessor>(context.config.contentPartsSeparator));
 
         if (context.chatTemplateCaps.needsWorkarounds()) {
             processors.emplace_back(std::make_unique<ChatTemplateAdapter>(context.chatTemplateCaps));

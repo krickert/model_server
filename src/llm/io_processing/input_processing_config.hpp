@@ -17,6 +17,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 
 namespace ovms {
 
@@ -44,6 +45,13 @@ struct InputProcessingConfig {
     std::optional<VisionInputConfig> visionInputConfig;
     // An empty value means audio input is unsupported.
     std::optional<AudioInputConfig> audioInputConfig;
+    // What joins the text parts of one message when its content array is flattened to a string.
+    // "\n" is the long-standing default; a model whose own chat template writes content parts back to back
+    // (Granite Docling) needs "" to get the prompt its template would produce.
+    std::string contentPartsSeparator = "\n";
+    // Image tags go before the text of their message whatever the order of the request's content parts,
+    // as vLLM places image placeholders for a string prompt.
+    bool imageTagsFirst = false;
 };
 
 }  // namespace ovms

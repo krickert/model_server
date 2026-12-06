@@ -99,3 +99,37 @@ TEST(TextContentNormalizationProcessorTest, MixedContentArrayLeftUntouched) {
     ASSERT_TRUE(result[0]["content"].is_array());
     EXPECT_EQ(result[0]["content"].size(), 2u);
 }
+
+// --- separator between the parts (node option content_parts_separator) ---
+
+TEST(TextContentNormalizationProcessorTest, EmptySeparatorJoinsPartsBackToBack) {
+    ov::genai::ChatHistory history;
+    ov::AnyMap msg = {{"role", std::string("user")}};
+    msg["content"] = ov::genai::JsonContainer::from_json_string(
+        R"([{"type":"text","text":"<ov_genai_image_0>"},{"type":"text","text":"<doclang>"}])");
+    history.push_back(msg);
+
+    InputRequest req = makeChatRequest(history);
+    TextContentNormalizationProcessor processor("");
+    const auto status = processor.process(req);
+
+    EXPECT_TRUE(status.ok());
+    const auto& result = std::get<ov::genai::ChatHistory>(req.input);
+    EXPECT_EQ(result[0]["content"].as_string().value_or(""), "<ov_genai_image_0><doclang>");
+}
+
+TEST(TextContentNormalizationProcessorTest, CustomSeparatorJoinsParts) {
+    ov::genai::ChatHistory history;
+    ov::AnyMap msg = {{"role", std::string("user")}};
+    msg["content"] = ov::genai::JsonContainer::from_json_string(
+        R"([{"type":"text","text":"first"},{"type":"text","text":"second"},{"type":"text","text":"third"}])");
+    history.push_back(msg);
+
+    InputRequest req = makeChatRequest(history);
+    TextContentNormalizationProcessor processor(" | ");
+    const auto status = processor.process(req);
+
+    EXPECT_TRUE(status.ok());
+    const auto& result = std::get<ov::genai::ChatHistory>(req.input);
+    EXPECT_EQ(result[0]["content"].as_string().value_or(""), "first | second | third");
+}

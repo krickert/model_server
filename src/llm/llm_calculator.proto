@@ -158,4 +158,16 @@ message LLMCalculatorOptions {
 
     optional VisionInputOptions input_vision = 27;
     optional string offload_moe_ratio = 28;
+
+    // KV cache size in blocks of 32 tokens, allocated once. Wins over cache_size (whole GB only) when set: for a
+    // device memory budget that a GB step cannot meet.
+    optional uint64 num_kv_blocks = 29 [default = 0];
+
+    // What joins the text parts of one chat message (image parts become image tags first). Default "\n".
+    // Set "" for a model whose chat template writes content parts back to back.
+    optional string content_parts_separator = 30 [default = "\n"];
+
+    // Put the image tags of a chat message before its text parts, whatever their order in the request
+    // (vLLM's placement of image placeholders for a string prompt). Default: keep the request's order.
+    optional bool image_tags_first = 31 [default = false];
 }

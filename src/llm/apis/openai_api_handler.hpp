@@ -102,6 +102,7 @@ protected:
     Document& doc;
     Endpoint endpoint;
     CompletionUsageStatistics usage;
+    std::optional<bool> appliedFineRoute;
     OpenAIRequest request;
     std::chrono::time_point<std::chrono::system_clock> created;
     ov::genai::Tokenizer tokenizer;
@@ -206,6 +207,11 @@ public:
     }
     const std::vector<int64_t>& getVerboseRawTokens() const { return verboseRawTokens; }
     const std::string& getVerboseRawText() const { return verboseRawText; }
+
+    // Vision route the pipeline applied to the request's image (models with two routes). Reported at the top level
+    // of a unary chat completion as "mm_processor_kwargs": {"fine_route": bool}; unset, nothing is reported.
+    void setAppliedFineRoute(bool fineRoute) { appliedFineRoute = fineRoute; }
+    bool hasAppliedFineRoute() const { return appliedFineRoute.has_value(); }
 
     // Usage tracking
     void setPromptTokensUsage(size_t promptTokens);

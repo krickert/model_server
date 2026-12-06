@@ -892,6 +892,22 @@ absl::Status OpenAIApiHandler::parseCommonPart(std::optional<uint32_t> maxTokens
         request.skipSpecialTokens = it->value.GetBool();
     }
 
+    // mm_processor_kwargs: object; optional - per-request image processor options. An option this server does not
+    // pass on is an error, never dropped.
+    it = doc.FindMember("mm_processor_kwargs");
+    if (it != doc.MemberEnd() && !it->value.IsNull()) {
+        if (!it->value.IsObject())
+            return absl::InvalidArgumentError("mm_processor_kwargs is not an object");
+        for (auto member = it->value.MemberBegin(); member != it->value.MemberEnd(); ++member) {
+            const std::string optionName = member->name.GetString();
+            if (optionName != "fine_route")
+                return absl::InvalidArgumentError("mm_processor_kwargs." + optionName + " is not supported");
+            if (!member->value.IsBool())
+                return absl::InvalidArgumentError("mm_processor_kwargs.fine_route is not a bool");
+            request.fineRoute = member->value.GetBool();
+        }
+    }
+
     request.maxModelLength = maxModelLength;
 
     // modalities: array of strings; optional — controls output modalities
